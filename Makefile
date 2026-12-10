@@ -9,6 +9,9 @@
 PROTO_DIR   := contracts/proto
 PY_OUT      := generated/python
 PROTOS      := $(shell find $(PROTO_DIR) -name '*.proto' | sort)
+# Additive packages (R360-DF-WP-002): their own lock, outside the frozen tree's hash.
+ADDITIVE_DIR    := contracts/additive
+ADDITIVE_PROTOS := $(shell find $(ADDITIVE_DIR) -name '*.proto' | sort)
 SERVICE_VERSION := $(shell cat VERSION)
 
 export PYTHONPATH := $(PY_OUT):$(CURDIR)/src:$(CURDIR)
@@ -26,8 +29,9 @@ gate: contracts-verify fmt lint types gen-check test test-integration trace deps
 	@echo ""
 
 # ── contracts ────────────────────────────────────────────────────────────────
-contracts-verify:  ## ADR-0008: vendored proto tree matches contracts.lock
+contracts-verify:  ## ADR-0008: vendored proto tree matches contracts.lock; additive lock too
 	python tools/contracts_vendor.py verify
+	python tools/additive_vendor.py verify
 
 contracts-update:  ## re-vendor from a sibling r360-contracts checkout
 	python tools/contracts_vendor.py update --source ../r360-contracts --tag $(TAG)
@@ -37,7 +41,9 @@ gen:  ## regenerate Python bindings from the vendored contracts
 	@mkdir -p $(PY_OUT)
 	python -m grpc_tools.protoc -I$(PROTO_DIR) \
 	       --python_out=$(PY_OUT) --pyi_out=$(PY_OUT) --grpc_python_out=$(PY_OUT) $(PROTOS)
-	@echo "generated $(words $(PROTOS)) proto files"
+	python -m grpc_tools.protoc -I$(ADDITIVE_DIR) \
+	       --python_out=$(PY_OUT) --pyi_out=$(PY_OUT) --grpc_python_out=$(PY_OUT) $(ADDITIVE_PROTOS)
+	@echo "generated $(words $(PROTOS) $(ADDITIVE_PROTOS)) proto files"
 
 gen-check: gen  ## regeneration must leave a clean git diff
 	@git diff --exit-code -- $(PY_OUT) \

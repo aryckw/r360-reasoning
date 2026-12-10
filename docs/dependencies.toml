@@ -67,3 +67,38 @@ why = "format and lint gate"
 version = "1.10.1"
 license = "MIT"
 why = "strict type gate"
+
+[dependency.rfc8785]
+version = "0.1.4"
+license = "Apache-2.0"
+why = "RFC 8785 canonical JSON for source capture records and evidence digests (ADR-0002, E5)"
+
+[dependency.jsonschema]
+version = "4.25.1"
+license = "MIT"
+why = "validates capture-record-v1 and source-evidence-v1 at source intake (ADR-0002, E4)"
+
+[dependency.attrs]
+version = "26.1.0"
+license = "MIT"
+why = "required by jsonschema"
+
+[dependency.jsonschema-specifications]
+version = "2025.9.1"
+license = "MIT"
+why = "required by jsonschema (draft 2020-12 metaschema)"
+
+[dependency.referencing]
+version = "0.37.0"
+license = "MIT"
+why = "required by jsonschema"
+
+[dependency.rpds-py]
+version = "2026.9.1"
+license = "MIT"
+why = "required by referencing"
+
+[dependency.typing-extensions]
+version = "4.16.0"
+license = "PSF-2.0"
+why = "required by referencing"

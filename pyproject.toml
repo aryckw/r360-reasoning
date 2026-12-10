@@ -15,7 +15,8 @@ exclude = ["generated"]
 mypy_path = "src"
 
 [[tool.mypy.overrides]]
-module = ["google.protobuf.*", "grpc", "grpc.*", "paho.*", "paho.mqtt.*", "psycopg", "psycopg.*"]
+module = ["google.protobuf.*", "grpc", "grpc.*", "paho.*", "paho.mqtt.*", "psycopg", "psycopg.*",
+          "rfc8785", "rfc8785.*", "jsonschema", "jsonschema.*"]
 ignore_missing_imports = true
 implicit_reexport = true
 follow_imports = "skip"

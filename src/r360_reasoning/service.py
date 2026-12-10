@@ -1,7 +1,9 @@
 """r360-reasoning service entry point.
 
 M0 scope: subscribe to RF evidence, accept it idempotently, persist what is accepted,
-answer gRPC health, and publish retained health. There is no reasoning in this build --
+answer gRPC health, and publish retained health. R360-DF-WP-002 adds, additively, the source
+capture and source evidence intakes (`r360/v1/+/source/{capture,evidence}`); the RF path is
+unchanged. There is no reasoning in this build --
 correlation, rules, episodes, outcomes and AAR generation arrive at M8 and M9 -- and the
 service says so rather than implying otherwise.
 """
@@ -27,6 +29,13 @@ from r360_reasoning import buildinfo
 from r360_reasoning.config import ServiceConfig, load_from_file
 from r360_reasoning.intake.consumer import EvidenceIntake
 from r360_reasoning.intake.idempotency import SeenCache
+from r360_reasoning.intake.source_intake import (
+    CAPTURE_SUBSCRIPTION,
+    EVIDENCE_SUBSCRIPTION,
+    CaptureIntake,
+    SourceEvidenceIntake,
+    topic_session,
+)
 from r360_reasoning.storage.evidence_store import (
     EvidenceStore,
     InMemoryEvidenceStore,
@@ -114,6 +123,8 @@ def run(config: ServiceConfig) -> int:
     status = ServiceStatus()
     store = build_store(config)
     intake = EvidenceIntake(store, SeenCache(config.seen_cache_capacity))
+    capture_intake = CaptureIntake(store)
+    source_intake = SourceEvidenceIntake(store)
 
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=config.mqtt.client_id)
 
@@ -126,8 +137,20 @@ def run(config: ServiceConfig) -> int:
         # QoS 1 on the subscribe side too: asking for at-most-once delivery here would
         # discard the guarantee the publisher paid for.
         client.subscribe(config.evidence_topic, qos=1)
+        # Source topics (E4) are subscribed for every session: the payload's session is checked
+        # against the topic's (SESSION_MISMATCH), not against this service's configured session.
+        client.subscribe(CAPTURE_SUBSCRIPTION, qos=1)
+        client.subscribe(EVIDENCE_SUBSCRIPTION, qos=1)
 
     def on_message(_client: mqtt.Client, _userdata: object, message: mqtt.MQTTMessage) -> None:
+        if topic_session(message.topic) is not None:
+            if message.topic.endswith("/source/capture"):
+                result = capture_intake.handle_payload(message.payload, message.topic)
+            else:
+                result = source_intake.handle_payload(message.payload, message.topic)
+            if result.rejected_reason:
+                LOGGER.warning("rejected %s: %s", result.evidence_id, result.rejected_reason)
+            return
         result = intake.handle_payload(message.payload)
         if result.rejected_reason:
             LOGGER.warning("rejected %s: %s", result.evidence_id, result.rejected_reason)
@@ -190,6 +213,11 @@ def run(config: ServiceConfig) -> int:
         intake.metrics.accepted_total,
         intake.metrics.duplicate_total,
         intake.metrics.rejected_total,
+    )
+    LOGGER.info(
+        "source intake: capture %s; evidence %s",
+        capture_intake.metrics.as_dict(),
+        source_intake.metrics.as_dict(),
     )
     return 0
 

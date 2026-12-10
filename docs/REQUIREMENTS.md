@@ -20,6 +20,20 @@ the gate if an active requirement has no test referencing its ID.
 - REQ-REA-011 [M0]: The deduplication cache shall be bounded, and durable storage shall be
   the authority on whether an evidence ID has been seen.
 
+## Source evidence intake (R360-DF-WP-002, additive; fabric-edges.md E4/E5 in the-readiness-360)
+
+- REQ-REA-012 [M0]: Source capture records on `r360/v1/{session_id}/source/capture` shall be
+  accepted only as canonical JSON of a valid `capture-record-v1` whose session matches the
+  topic, stored once by `capture_id` with their exact bytes; a different record under a stored
+  `capture_id` shall be refused `CAPTURE_RECORD_CONFLICT` and never overwrite it.
+- REQ-REA-013 [M0]: Source evidence on `r360/v1/{session_id}/source/evidence` shall be validated
+  in the E4 order (`INVALID_PAYLOAD`, `SESSION_MISMATCH`, `UNKNOWN_CAPTURE`,
+  `CAPTURE_DIGEST_MISMATCH`, `SOURCE_EVIDENCE_CONFLICT`); every refusal of a payload that parses
+  shall be counted against its (session, capture, ingest attempt), and none shall be stored.
+- REQ-REA-014 [M0]: A source evidence row and its receipt shall commit in one transaction; a
+  re-delivery with the same normalized content shall add no row and record a `duplicate`
+  receipt; `store()` and the `derived_evidence` table shall be unchanged by the source tables.
+
 ## Reasoning (M8 and later)
 
 - REQ-REA-004 [M8]: Deterministic rules and state machines shall remain distinct from
