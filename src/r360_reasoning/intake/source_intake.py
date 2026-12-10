@@ -73,8 +73,11 @@ class _Invalid(ValueError):
 
 
 # RFC 3339 date-time (jsonschema skips "format" unless a checker is given, and its own date-time
-# checker needs an optional package): full date, time, optional fraction, Z or numeric offset.
-_RFC3339 = re.compile(r"^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2})$")
+# checker needs an optional package): full date, time, optional fraction, Z or a numeric offset
+# whose hour is 00-23 and minute 00-59 (RFC 3339 time-numoffset).
+_RFC3339 = re.compile(
+    r"^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-](?:[01]\d|2[0-3]):[0-5]\d)$"
+)
 
 
 # E4: a session ID is exactly one MQTT topic level (whole string; no whitespace, /, +, #, NUL).

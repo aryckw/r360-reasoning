@@ -200,6 +200,8 @@ def test_refusals_follow_the_e4_order_and_are_attributed(store: InMemoryEvidence
         {"observed_utc": "2026-13-40T25:61:00Z"},
         {"delivery_mode": 7},
         {"ingest_utc": "2026-12-10 14:00"},
+        {"observed_utc": "2026-12-10T13:01:41.494163+00:60"},
+        {"observed_utc": "2026-12-10T13:01:41.494163+24:00"},
     ],
 )
 def test_unknown_enum_or_bad_date_time_is_invalid_payload(
