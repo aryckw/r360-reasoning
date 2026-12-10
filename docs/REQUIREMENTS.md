@@ -29,7 +29,9 @@ the gate if an active requirement has no test referencing its ID.
 - REQ-REA-013 [M0]: Source evidence on `r360/v1/{session_id}/source/evidence` shall be validated
   in the E4 order (`INVALID_PAYLOAD`, `SESSION_MISMATCH`, `UNKNOWN_CAPTURE`,
   `CAPTURE_DIGEST_MISMATCH`, `SOURCE_EVIDENCE_CONFLICT`); every refusal of a payload that parses
-  shall be counted against its (session, capture, ingest attempt), and none shall be stored.
+  shall be counted against its (session, capture, ingest attempt), and none shall be stored. A
+  capture refusal shall be counted against its (session, capture), and a payload that does not
+  parse against its topic's session, so that every refusal is countable by reason (criterion 2.8).
 - REQ-REA-014 [M0]: A source evidence row and its receipt shall commit in one transaction; a
   re-delivery with the same normalized content shall add no row and record a `duplicate`
   receipt; `store()` and the `derived_evidence` table shall be unchanged by the source tables.

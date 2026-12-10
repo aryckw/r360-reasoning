@@ -12,10 +12,13 @@ failure wins:
     INVALID_PAYLOAD -> SESSION_MISMATCH -> UNKNOWN_CAPTURE -> CAPTURE_DIGEST_MISMATCH
     -> SOURCE_EVIDENCE_CONFLICT (evidence)        CAPTURE_RECORD_CONFLICT (capture)
 
-Attribution (F32): an evidence payload that parses is attributed to its own (session_id, capture_id,
-ingest_attempt_id) in `source_evidence_rejection`. A payload that does not parse, and every capture
-rejection (a capture record carries no ingest_attempt_id), is counted only in the global
-`rejected_by_reason` metric. No hold buffer: an early record is `UNKNOWN_CAPTURE`.
+Attribution (F32, criterion 2.8): every refusal is also counted in `source_evidence_rejection`, so
+E4-COMPLETION reports it by reason. An evidence payload that parses is attributed to its own
+(session_id, capture_id, ingest_attempt_id). A capture refusal is attributed to the payload's
+(session_id, capture_id) with ingest_attempt_id '' (a capture record carries no attempt).
+A payload that does not parse is attributed to the topic's session only:
+(topic session, '', '', INVALID_PAYLOAD).
+No hold buffer: an early record is `UNKNOWN_CAPTURE`.
 """
 
 from __future__ import annotations
@@ -216,6 +219,12 @@ class _SourceIntakeBase:
         self._store = store
         self.metrics = IntakeMetrics()
 
+    def _unparseable(self, topic: str) -> IntakeResult:
+        session = topic_session(topic)
+        if session is not None:
+            self._store.record_source_rejection(session, "", "", "INVALID_PAYLOAD")
+        return self._count_reject("", "INVALID_PAYLOAD")
+
     def _count_reject(self, item_id: str, reason: str) -> IntakeResult:
         self.metrics.rejected_total += 1
         self.metrics.rejected_by_reason[reason] = self.metrics.rejected_by_reason.get(reason, 0) + 1
@@ -240,16 +249,21 @@ class CaptureIntake(_SourceIntakeBase):
         try:
             message.ParseFromString(payload)
         except Exception:  # noqa: BLE001 - any parse failure is the same decision
-            return self._count_reject("", "INVALID_PAYLOAD")
+            return self._unparseable(topic)
+
+        def reject(reason: str) -> IntakeResult:
+            self._store.record_source_rejection(message.session_id, message.capture_id, "", reason)
+            return self._count_reject(message.capture_id, reason)
+
         try:
             row = capture_row(message.record_jcs, message.capture_id, message.session_id)
         except _Invalid:
-            return self._count_reject(message.capture_id, "INVALID_PAYLOAD")
+            return reject("INVALID_PAYLOAD")
         if topic_session(topic) != message.session_id:
-            return self._count_reject(message.capture_id, "SESSION_MISMATCH")
+            return reject("SESSION_MISMATCH")
         outcome = self._store.store_source_capture(row)
         if outcome == "conflict":
-            return self._count_reject(message.capture_id, "CAPTURE_RECORD_CONFLICT")
+            return reject("CAPTURE_RECORD_CONFLICT")
         if outcome == "duplicate":
             return self._duplicate(message.capture_id)
         return self._accepted(message.capture_id)
@@ -263,8 +277,8 @@ class SourceEvidenceIntake(_SourceIntakeBase):
         message = source_pb2.SourceEvidence()
         try:
             message.ParseFromString(payload)
-        except Exception:  # noqa: BLE001 - unparseable: no attributable identity
-            return self._count_reject("", "INVALID_PAYLOAD")
+        except Exception:  # noqa: BLE001 - unparseable: attributable to the topic session only
+            return self._unparseable(topic)
         evidence_id = message.source_evidence_id
 
         def reject(reason: str) -> IntakeResult:

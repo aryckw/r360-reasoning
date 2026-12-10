@@ -67,6 +67,7 @@ def test_identical_capture_is_a_duplicate_and_a_different_one_never_overwrites(
     assert result.rejected_reason == "CAPTURE_RECORD_CONFLICT"
     row = store.get_source_capture("cap-wp1-a")
     assert row is not None and row.record_jcs == record_jcs(record)
+    assert store.rejections() == {("sess-wp1", "cap-wp1-a", "", "CAPTURE_RECORD_CONFLICT"): 1}
 
 
 @pytest.mark.parametrize(
@@ -95,6 +96,12 @@ def test_capture_invalid_payload(store: InMemoryEvidenceStore, case: str) -> Non
     assert result.rejected_reason == "INVALID_PAYLOAD"
     assert store.get_source_capture("cap-wp1-a") is None
     assert intake.metrics.rejected_by_reason == {"INVALID_PAYLOAD": 1}
+    # criterion 2.8: also counted by reason for E4-COMPLETION, with no attempt
+    # (capture records carry none)
+    ((key, count),) = store.rejections().items()
+    assert (key[2], key[3], count) == ("", "INVALID_PAYLOAD", 1)
+    if case == "garbage":
+        assert key == ("sess-wp1", "", "", "INVALID_PAYLOAD")
 
 
 def test_capture_session_mismatch(store: InMemoryEvidenceStore) -> None:
@@ -103,6 +110,7 @@ def test_capture_session_mismatch(store: InMemoryEvidenceStore) -> None:
     )
     assert result.rejected_reason == "SESSION_MISMATCH"
     assert store.get_source_capture("cap-wp1-a") is None
+    assert store.rejections() == {("sess-wp1", "cap-wp1-a", "", "SESSION_MISMATCH"): 1}
 
 
 def test_evidence_is_accepted_with_one_receipt(store: InMemoryEvidenceStore) -> None:
@@ -216,12 +224,15 @@ def test_unknown_enum_or_bad_date_time_is_invalid_payload(
     ).accepted
 
 
-def test_unparseable_evidence_is_counted_only_globally(store: InMemoryEvidenceStore) -> None:
-    """REQ-REA-013 (F32): no attributable identity, so only the global metric counts it."""
+def test_unparseable_evidence_is_attributed_to_the_topic_session(
+    store: InMemoryEvidenceStore,
+) -> None:
+    """REQ-REA-013 (F32, criterion 2.8): no payload identity, so it is counted against the topic's
+    session only, besides the global metric."""
     intake = SourceEvidenceIntake(store)
     result = intake.handle_payload(b"\xff\xff\xff", evidence_topic("sess-wp1"))
     assert result.rejected_reason == "INVALID_PAYLOAD"
-    assert store.rejections() == {}
+    assert store.rejections() == {("sess-wp1", "", "", "INVALID_PAYLOAD"): 1}
     assert intake.metrics.as_dict()["rejected_invalid_payload"] == 1
 
 
