@@ -236,6 +236,35 @@ def test_unparseable_evidence_is_attributed_to_the_topic_session(
     assert intake.metrics.as_dict()["rejected_invalid_payload"] == 1
 
 
+@pytest.mark.parametrize("topic_kind", ["capture", "evidence"])
+def test_parsed_payload_without_usable_identity_counts_for_the_topic_session(
+    store: InMemoryEvidenceStore, topic_kind: str
+) -> None:
+    """Criterion 2.8 (WP2-012): an empty protobuf message parses but has no usable identity, so its
+    INVALID_PAYLOAD is counted against the delivery topic's session."""
+    if topic_kind == "capture":
+        result = CaptureIntake(store).handle_payload(b"", capture_topic("sess-wp1"))
+    else:
+        result = SourceEvidenceIntake(store).handle_payload(b"", evidence_topic("sess-wp1"))
+    assert result.rejected_reason == "INVALID_PAYLOAD"
+    assert store.rejections() == {("sess-wp1", "", "", "INVALID_PAYLOAD"): 1}
+
+
+def test_trailing_lf_session_is_invalid_payload_for_the_topic_session(
+    store: InMemoryEvidenceStore,
+) -> None:
+    """WP2-014: a session with a trailing LF fails the whole-string pattern: INVALID_PAYLOAD, not a
+    later check, and counted against the topic's session."""
+    record = stored_capture(store)
+    message = evidence_message(record, attempt="ing-lf", session_id="sess-wp1\n")
+    result = SourceEvidenceIntake(store).handle_payload(
+        message.SerializeToString(), evidence_topic("sess-wp1")
+    )
+    assert result.rejected_reason == "INVALID_PAYLOAD"
+    assert store.rejections() == {("sess-wp1", "", "", "INVALID_PAYLOAD"): 1}
+    assert store.source_evidence_count("cap-wp1-a") == 0
+
+
 def test_derived_evidence_path_is_unchanged_beside_source_tables(
     store: InMemoryEvidenceStore,
 ) -> None:

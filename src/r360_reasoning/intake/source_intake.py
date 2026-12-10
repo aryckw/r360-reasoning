@@ -77,6 +77,10 @@ class _Invalid(ValueError):
 _RFC3339 = re.compile(r"^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2})$")
 
 
+# E4: a session ID is exactly one MQTT topic level (whole string; no whitespace, /, +, #, NUL).
+_SESSION = re.compile(r"[^\s/+#\x00]+")
+
+
 def _is_date_time(value: object) -> bool:
     if not isinstance(value, str):
         return True
@@ -220,10 +224,13 @@ class _SourceIntakeBase:
         self.metrics = IntakeMetrics()
 
     def _unparseable(self, topic: str) -> IntakeResult:
+        self._unattributed(topic, "INVALID_PAYLOAD")
+        return self._count_reject("", "INVALID_PAYLOAD")
+
+    def _unattributed(self, topic: str, reason: str) -> None:
         session = topic_session(topic)
         if session is not None:
-            self._store.record_source_rejection(session, "", "", "INVALID_PAYLOAD")
-        return self._count_reject("", "INVALID_PAYLOAD")
+            self._store.record_source_rejection(session, "", "", reason)
 
     def _count_reject(self, item_id: str, reason: str) -> IntakeResult:
         self.metrics.rejected_total += 1
@@ -252,7 +259,12 @@ class CaptureIntake(_SourceIntakeBase):
             return self._unparseable(topic)
 
         def reject(reason: str) -> IntakeResult:
-            self._store.record_source_rejection(message.session_id, message.capture_id, "", reason)
+            if _SESSION.fullmatch(message.session_id) and message.capture_id:
+                self._store.record_source_rejection(
+                    message.session_id, message.capture_id, "", reason
+                )
+            else:
+                self._unattributed(topic, reason)
             return self._count_reject(message.capture_id, reason)
 
         try:
@@ -282,9 +294,11 @@ class SourceEvidenceIntake(_SourceIntakeBase):
         evidence_id = message.source_evidence_id
 
         def reject(reason: str) -> IntakeResult:
-            self._store.record_source_rejection(
-                message.session_id, message.capture_id, message.ingest_attempt_id, reason
-            )
+            ids = (message.capture_id, message.ingest_attempt_id)
+            if _SESSION.fullmatch(message.session_id) and all(ids):
+                self._store.record_source_rejection(message.session_id, *ids, reason)
+            else:
+                self._unattributed(topic, reason)
             return self._count_reject(evidence_id, reason)
 
         try:

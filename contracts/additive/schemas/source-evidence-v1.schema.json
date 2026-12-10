@@ -47,8 +47,8 @@
     "session_id": {
       "type": "string",
       "minLength": 1,
-      "pattern": "^[^\\s/+#\\u0000]+$",
-      "description": "One MQTT topic level (E4): no whitespace, '/', '+', '#' or NUL, so r360/v1/{session_id}/source/evidence names exactly one session."
+      "pattern": "^[^\\s/+#\\u0000]+(?![\\s\\S])",
+      "description": "One MQTT topic level (E4), the whole string: no whitespace, '/', '+', '#' or NUL anywhere, including a trailing LF (the negative lookahead ends the match at the end of the string in both ECMA-262 and Python regex), so r360/v1/{session_id}/source/evidence names exactly one session."
     },
     "record_index": {
       "type": "integer",
