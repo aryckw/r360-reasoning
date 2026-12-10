@@ -46,7 +46,9 @@
     },
     "session_id": {
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "pattern": "^[^/+#\\u0000]+$",
+      "description": "One MQTT topic level (E4): no '/', '+', '#' or NUL, so r360/v1/{session_id}/source/evidence names exactly one session."
     },
     "record_index": {
       "type": "integer",
@@ -74,7 +76,7 @@
     "observed_utc": {
       "type": "string",
       "format": "date-time",
-      "description": "manifest.start_utc + tick*manifest.dt_s."
+      "description": "Equals dual_time.event_utc. By event_time_basis (E3): pdu_timestamp (absolute DIS timestamp placed in the hour of first_arrival_utc + arrival_offset_ns, moved +/-1 h if more than 30 min away), receiver_arrival (first_arrival_utc + arrival_offset_ns), or scenario_tick (authoritative_start_utc + tick * dt_s). Always from the artifact, never from replay arrival."
     },
     "provenance_sha256": {
       "type": "string",
@@ -83,7 +85,7 @@
     "manifest_sha256": {
       "type": "string",
       "pattern": "^[0-9a-f]{64}$",
-      "description": "SHA-256 of the capture's admission document: the capture record (receiver_observed) or the producer manifest (producer_attested)."
+      "description": "SHA-256 of the capture record's exact JCS bytes (capture-record-v1), for both attestations (fabric-edges.md E3 field table). For producer_attested captures the producer manifest is checked by WP-1 admission and is not this digest."
     },
     "datagram_sha256": {
       "type": "string",
@@ -109,7 +111,7 @@
           "maximum": 9007199254740991
         }
       },
-      "description": "Byte extent of this record's frame in the capture artifact (receiver_observed) or of its Tx entry in the recording (producer_attested)."
+      "description": "Byte extent of this record's PDU in the receiver capture artifact: offset after its 12-byte frame header, and length (E3), for both attestations."
     },
     "observed_dt_s": {
       "type": [
