@@ -183,6 +183,39 @@ def test_refusals_follow_the_e4_order_and_are_attributed(store: InMemoryEvidence
     }
 
 
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"pdu_type": 99},
+        {"attestation": 42},
+        {"observed_utc": "not-a-date"},
+        {"observed_utc": "2026-13-40T25:61:00Z"},
+        {"delivery_mode": 7},
+        {"ingest_utc": "2026-12-10 14:00"},
+    ],
+)
+def test_unknown_enum_or_bad_date_time_is_invalid_payload(
+    store: InMemoryEvidenceStore, override: dict[str, object]
+) -> None:
+    """REQ-REA-013: an unknown enum number or a malformed date-time is INVALID_PAYLOAD, never an
+    exception out of the MQTT callback and never stored."""
+    record = stored_capture(store)
+    intake = SourceEvidenceIntake(store)
+    message = evidence_message(record, attempt="ing-bad")
+    if "delivery_mode" in override:
+        message.delivery.mode = override.pop("delivery_mode")  # type: ignore[assignment]
+    if "ingest_utc" in override:
+        message.dual_time.ingest_utc = override.pop("ingest_utc")  # type: ignore[assignment]
+    for key, value in override.items():
+        setattr(message, key, value)
+    result = intake.handle_payload(message.SerializeToString(), evidence_topic("sess-wp1"))
+    assert result.rejected_reason == "INVALID_PAYLOAD"
+    assert store.source_evidence_count("cap-wp1-a") == 0
+    assert intake.handle_payload(
+        evidence_message(record).SerializeToString(), evidence_topic("sess-wp1")
+    ).accepted
+
+
 def test_unparseable_evidence_is_counted_only_globally(store: InMemoryEvidenceStore) -> None:
     """REQ-REA-013 (F32): no attributable identity, so only the global metric counts it."""
     intake = SourceEvidenceIntake(store)

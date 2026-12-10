@@ -2,11 +2,11 @@
 # Do not hand-edit: the gate recomputes every digest.
 # The frozen tree stays in contracts.lock.
 source_repo = "the-readiness-360"
-source_revision = "042dfe4c9a51ec8f530823a2778b4b32f50358e9"
+source_revision = "f8ae89e7518bf9ff596e2a85b1afa60053ae18b7"
 source_version = "1.0.0-alpha.1"
 source_proto_sha256 = "301b0cbcf60d631716e331010c9dd4c06788bb94bfa13c03c6a22834cdf68437"
 
 [files]
 "r360/source/v1/source.proto" = "301b0cbcf60d631716e331010c9dd4c06788bb94bfa13c03c6a22834cdf68437"
 "schemas/capture-record-v1.schema.json" = "4c8edd23568ceb3d3f83fdcbc0045e4a9d97ee7cf528d76af5b212924905fd64"
-"schemas/source-evidence-v1.schema.json" = "3a686f61e102616dcdd0b1ba0a4d5ac72aa9a2701c5fea2702f69276cb829d89"
+"schemas/source-evidence-v1.schema.json" = "70d47dd17184698b09daafc7c374820c5277ce44cccf6f81485cc07dcf2276d3"

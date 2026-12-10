@@ -23,12 +23,14 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
+from datetime import datetime
 from functools import cache
 from pathlib import Path
 from typing import Any
 
 import rfc8785
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, FormatChecker
 from r360.source.v1 import source_pb2
 
 from r360_reasoning.intake.idempotency import IntakeMetrics, IntakeResult
@@ -67,11 +69,32 @@ class _Invalid(ValueError):
     pass
 
 
+# RFC 3339 date-time (jsonschema skips "format" unless a checker is given, and its own date-time
+# checker needs an optional package): full date, time, optional fraction, Z or numeric offset.
+_RFC3339 = re.compile(r"^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(\.\d+)?([Zz]|[+-]\d{2}:\d{2})$")
+
+
+def _is_date_time(value: object) -> bool:
+    if not isinstance(value, str):
+        return True
+    if not _RFC3339.match(value):
+        return False
+    try:
+        datetime.fromisoformat(value.upper().replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    return True
+
+
+_FORMATS = FormatChecker(formats=())
+_FORMATS.checkers["date-time"] = (_is_date_time, ())
+
+
 @cache
 def _validator(name: str) -> Draft202012Validator:
     schema = json.loads((SCHEMA_DIR / f"{name}.schema.json").read_text(encoding="utf-8"))
     Draft202012Validator.check_schema(schema)
-    return Draft202012Validator(schema)
+    return Draft202012Validator(schema, format_checker=_FORMATS)
 
 
 def _schema_valid(name: str, document: Any) -> bool:
@@ -125,7 +148,8 @@ def source_input(record: dict[str, Any]) -> str:
 
 def evidence_document(message: source_pb2.SourceEvidence) -> dict[str, Any]:
     """`source-evidence-v1` JSON from the wire message (mapping rules in `source.proto`'s header).
-    Raises `_Invalid` for an `*_UNSPECIFIED` enum."""
+    Raises `_Invalid` for an `*_UNSPECIFIED` or unknown enum number (proto3 keeps unknown
+    numbers)."""
     doc: dict[str, Any] = {key: getattr(message, key) for key in _PLAIN}
     for key in _OPTIONAL:
         doc[key] = getattr(message, key) if message.HasField(key) else None
@@ -133,11 +157,13 @@ def evidence_document(message: source_pb2.SourceEvidence) -> dict[str, Any]:
         number = getattr(message, key)
         if number == 0:
             raise _Invalid(f"{key} is unspecified")
+        if number not in enum.values():
+            raise _Invalid(f"{key} {number} is not a known value")
         name = enum.Name(number)[len(prefix) :].lower()
         doc[key] = name.replace("_", "-") if key == "time_encoding" else name
     mode = message.delivery.mode
-    if mode == source_pb2.DELIVERY_MODE_UNSPECIFIED:
-        raise _Invalid("delivery.mode is unspecified")
+    if mode not in (source_pb2.DELIVERY_MODE_TX, source_pb2.DELIVERY_MODE_RX):
+        raise _Invalid(f"delivery.mode {mode} is unspecified or unknown")
     doc["tx_extent"] = {
         "byte_offset": message.tx_extent.byte_offset,
         "byte_length": message.tx_extent.byte_length,
