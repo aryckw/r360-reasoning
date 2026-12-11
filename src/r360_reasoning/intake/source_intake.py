@@ -202,7 +202,11 @@ def capture_row(record_jcs: bytes, capture_id: str, session_id: str) -> SourceCa
         raise _Invalid(f"record_jcs is not JSON: {error}") from error
     if not isinstance(record, dict) or not _schema_valid("capture-record-v1", record):
         raise _Invalid("record_jcs is not a valid capture-record-v1")
-    if jcs(record) != record_jcs:
+    try:
+        canonical = jcs(record)
+    except rfc8785.CanonicalizationError as error:  # e.g. an integer beyond 2**53 - 1 (I-JSON)
+        raise _Invalid(f"record_jcs is outside the RFC 8785 domain: {error!r}") from error
+    if canonical != record_jcs:
         raise _Invalid("record_jcs is not in RFC 8785 canonical form")
     if record["capture_id"] != capture_id or record["session_id"] != session_id:
         raise _Invalid("record_jcs names another capture or session than the message")
@@ -310,6 +314,10 @@ class SourceEvidenceIntake(_SourceIntakeBase):
             return reject("INVALID_PAYLOAD")
         if not _schema_valid("source-evidence-v1", document):
             return reject("INVALID_PAYLOAD")
+        try:  # both canonical forms now, so a value outside the RFC 8785 domain is INVALID_PAYLOAD
+            record_jcs, content = jcs(document), content_sha256(document)
+        except rfc8785.CanonicalizationError:  # e.g. delivery.rx_sequence beyond 2**53 - 1
+            return reject("INVALID_PAYLOAD")
         if topic_session(topic) != message.session_id:
             return reject("SESSION_MISMATCH")
         capture = self._store.get_source_capture(message.capture_id)
@@ -324,8 +332,8 @@ class SourceEvidenceIntake(_SourceIntakeBase):
             record_index=message.record_index,
             entity_id=message.entity_id,
             observed_utc=message.observed_utc,
-            content_sha256=content_sha256(document),
-            record_jcs=jcs(document),
+            content_sha256=content,
+            record_jcs=record_jcs,
         )
         outcome = self._store.store_source_evidence(row, message.ingest_attempt_id)
         if outcome == "conflict":

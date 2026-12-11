@@ -10,11 +10,15 @@ from __future__ import annotations
 import json
 
 import pytest
+import rfc8785
 from r360.source.v1 import source_pb2
+from r360_reasoning.intake import source_intake
 from r360_reasoning.intake.consumer import EvidenceIntake
 from r360_reasoning.intake.source_intake import (
     CaptureIntake,
     SourceEvidenceIntake,
+    _Invalid,
+    capture_row,
     content_sha256,
     evidence_document,
     source_input,
@@ -265,6 +269,116 @@ def test_trailing_lf_session_is_invalid_payload_for_the_topic_session(
     assert result.rejected_reason == "INVALID_PAYLOAD"
     assert store.rejections() == {("sess-wp1", "", "", "INVALID_PAYLOAD"): 1}
     assert store.source_evidence_count("cap-wp1-a") == 0
+
+
+SAFE_MAX = 2**53 - 1  # RFC 8785 / I-JSON integer domain
+
+
+def _raw_capture(record: dict[str, object]) -> bytes:
+    """Capture payload whose record_jcs is sorted compact JSON (equal to JCS for this fixture) but
+    can hold integers outside the JCS domain, which rfc8785.dumps itself refuses to produce."""
+    text = json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return source_pb2.CaptureRecord(
+        capture_id=str(record["capture_id"]),
+        session_id=str(record["session_id"]),
+        record_jcs=text.encode(),
+    ).SerializeToString()
+
+
+@pytest.mark.parametrize(
+    "path",
+    [("counts", "total"), ("counts", "bytes_written"), ("counts", "by_pdu_type", "entity_state")],
+)
+def test_capture_outside_jcs_domain_is_invalid_payload(
+    store: InMemoryEvidenceStore, path: tuple[str, ...]
+) -> None:
+    """Issue #2 AC1/AC3/AC4: an integer of 2**53 is INVALID_PAYLOAD, attributed, nothing stored; the
+    boundary 2**53 - 1 is a valid capture; the next valid capture is stored."""
+    record = capture_record()
+    node = record
+    for key in path[:-1]:
+        node = node[key]  # type: ignore[assignment]
+    node[path[-1]] = SAFE_MAX + 1  # type: ignore[index]
+    with pytest.raises(_Invalid, match="RFC 8785 domain"):
+        capture_row(_jcs_of(record), "cap-wp1-a", "sess-wp1")
+    intake = CaptureIntake(store)
+    result = intake.handle_payload(_raw_capture(record), capture_topic("sess-wp1"))
+    assert result.rejected_reason == "INVALID_PAYLOAD"
+    assert store.get_source_capture("cap-wp1-a") is None
+    assert store.rejections() == {("sess-wp1", "cap-wp1-a", "", "INVALID_PAYLOAD"): 1}
+    assert intake.metrics.rejected_by_reason == {"INVALID_PAYLOAD": 1}
+    node[path[-1]] = SAFE_MAX  # type: ignore[index]
+    assert intake.handle_payload(_raw_capture(record), capture_topic("sess-wp1")).accepted
+    assert intake.handle_payload(_raw_capture(record), capture_topic("sess-wp1")).duplicate
+
+
+def _jcs_of(record: dict[str, object]) -> bytes:
+    return json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+
+
+def test_evidence_outside_jcs_domain_is_invalid_payload_and_intake_continues(
+    store: InMemoryEvidenceStore,
+) -> None:
+    """Issue #2 AC2/AC3/AC4: delivery.rx_sequence = 2**53 (outside the normalized hash, inside the
+    stored document) is INVALID_PAYLOAD with no row and no receipt, attributed to its tuple;
+    2**53 - 1 is accepted; a redelivery is a duplicate; the RF path still consumes."""
+    record = stored_capture(store)
+    intake = SourceEvidenceIntake(store)
+    bad = evidence_message(record, attempt="ing-big")
+    bad.delivery.rx_sequence = SAFE_MAX + 1
+    result = intake.handle_payload(bad.SerializeToString(), evidence_topic("sess-wp1"))
+    assert result.rejected_reason == "INVALID_PAYLOAD"
+    assert store.source_evidence_count("cap-wp1-a") == 0
+    assert store.receipts("ing-big") == {}
+    assert store.rejections() == {("sess-wp1", "cap-wp1-a", "ing-big", "INVALID_PAYLOAD"): 1}
+    assert intake.metrics.rejected_by_reason == {"INVALID_PAYLOAD": 1}
+    edge = evidence_message(record, attempt="ing-edge")
+    edge.delivery.rx_sequence = SAFE_MAX
+    assert intake.handle_payload(edge.SerializeToString(), evidence_topic("sess-wp1")).accepted
+    assert intake.handle_payload(edge.SerializeToString(), evidence_topic("sess-wp1")).duplicate
+    assert store.receipts("ing-edge") == {"se-cap-wp1-a-0": "accepted"}
+    assert EvidenceIntake(store).handle_payload(make_evidence().SerializeToString()).accepted
+    assert store.count() == 1
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        rfc8785.FloatDomainError(float("inf")),
+        rfc8785.CanonicalizationError("unsupported type"),
+    ],
+)
+def test_every_canonicalization_error_is_invalid_payload(
+    store: InMemoryEvidenceStore, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    """Issue #2 AC4: the whole rfc8785.CanonicalizationError family maps to INVALID_PAYLOAD."""
+    record = stored_capture(store)
+
+    def refuse(_: object) -> bytes:
+        raise error
+
+    monkeypatch.setattr(source_intake, "jcs", refuse)
+    result = SourceEvidenceIntake(store).handle_payload(
+        evidence_message(record).SerializeToString(), evidence_topic("sess-wp1")
+    )
+    assert result.rejected_reason == "INVALID_PAYLOAD"
+    assert store.source_evidence_count("cap-wp1-a") == 0
+
+
+def test_unrelated_failures_are_not_swallowed(
+    store: InMemoryEvidenceStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Issue #2 scope: only canonicalization-domain errors become INVALID_PAYLOAD."""
+    record = stored_capture(store)
+
+    def broken(_: object) -> bytes:
+        raise RuntimeError("programming error")
+
+    monkeypatch.setattr(source_intake, "jcs", broken)
+    with pytest.raises(RuntimeError):
+        SourceEvidenceIntake(store).handle_payload(
+            evidence_message(record).SerializeToString(), evidence_topic("sess-wp1")
+        )
 
 
 def test_derived_evidence_path_is_unchanged_beside_source_tables(
