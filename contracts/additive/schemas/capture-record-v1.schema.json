@@ -1,0 +1,446 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Capture record v1 (proposed; E1 output — receiver-side admission of a DIS source)",
+  "description": "Written once, by the capture writer, when a capture is finalized (stream stopped or file EOF); its existence means the capture is finalized. Admission is receiver-side: the record attests only what the receiver observed. Fields not obtainable from the wire are REQUIRED and explicitly null for receiver_observed captures, never defaulted or inferred. There is deliberately no completeness field: UDP loss is undetectable and DIS carries no cross-type sequence number, so a receiver cannot claim it saw every PDU. A producer_attested capture additionally references a verified capture-manifest-v1 sidecar, which is unchanged and remains the producer-side contract. The record's bytes on disk are its RFC 8785 (JCS) canonical JSON; the capture digest (manifest_sha256 everywhere downstream) is SHA-256 over those bytes, and the same bytes travel on the wire (r360.source.v1.CaptureRecord.record_jcs) and are stored unchanged (E1, E4, E5).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "record_version",
+    "capture_id",
+    "session_id",
+    "attestation",
+    "input",
+    "first_arrival_utc",
+    "last_arrival_utc",
+    "counts",
+    "receiver",
+    "artifact",
+    "producer_manifest",
+    "scenario_ref",
+    "seed",
+    "dt_s",
+    "run_profile_ref",
+    "producer",
+    "authoritative_start_utc",
+    "declared_record_count"
+  ],
+  "properties": {
+    "record_version": {
+      "const": "capture-record-v1"
+    },
+    "capture_id": {
+      "type": "string",
+      "pattern": "^cap-[A-Za-z0-9._-]+$"
+    },
+    "session_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "attestation": {
+      "enum": [
+        "receiver_observed",
+        "producer_attested"
+      ]
+    },
+    "input": {
+      "description": "The two admissible inputs. A file is a stream read through the same writer.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "address",
+            "port",
+            "multicast_group",
+            "interface"
+          ],
+          "properties": {
+            "kind": {
+              "const": "dis_udp_endpoint"
+            },
+            "address": {
+              "type": "string",
+              "minLength": 1
+            },
+            "port": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "multicast_group": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "interface": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "path",
+            "file_sha256"
+          ],
+          "properties": {
+            "kind": {
+              "const": "native_recording_file"
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1
+            },
+            "file_sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        }
+      ]
+    },
+    "first_arrival_utc": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time",
+      "description": "First observed arrival. Null only for file input with no producer dt_s."
+    },
+    "last_arrival_utc": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "counts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "total",
+        "by_pdu_type",
+        "undecodable",
+        "bytes_written"
+      ],
+      "properties": {
+        "total": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Datagrams written to the artifact, decodable or not. Observed, not declared."
+        },
+        "by_pdu_type": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "undecodable": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "bytes_written": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Size in bytes of the artifact file, frame headers included. E2 compares it with the file it reads before hashing."
+        }
+      }
+    },
+    "receiver": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "decoder_revision",
+        "schema_revision",
+        "container_image_digest"
+      ],
+      "properties": {
+        "decoder_revision": {
+          "type": "string",
+          "minLength": 1
+        },
+        "schema_revision": {
+          "type": "string",
+          "minLength": 1
+        },
+        "container_image_digest": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        }
+      }
+    },
+    "artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "format",
+        "frame_clock",
+        "sha256",
+        "digest_scope"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "format": {
+          "const": "u64be-clock-u32be-length-pdu",
+          "description": "Each frame is u64be(clock) || u32be(len) || bytes, in admission order. The clock persists per-frame timing for paced replay and receiver logical time (F31). Replaces u32be-length-prefixed-pdu, which carried no per-frame time."
+        },
+        "frame_clock": {
+          "enum": [
+            "arrival_offset_ns",
+            "producer_tick"
+          ],
+          "description": "Meaning of each frame's clock: nanoseconds since first_arrival_utc (endpoint input) or the producer tick from the recording line (file input)."
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "digest_scope": {
+          "const": "receiver-artifact-bytes",
+          "description": "SHA-256 over the exact bytes of the artifact file as written."
+        }
+      }
+    },
+    "producer_manifest": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "path",
+            "sha256"
+          ],
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        }
+      ]
+    },
+    "scenario_ref": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "seed": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "dt_s": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "exclusiveMinimum": 0
+    },
+    "run_profile_ref": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "producer": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "authoritative_start_utc": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "declared_record_count": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "attestation": {
+            "const": "receiver_observed"
+          }
+        },
+        "required": [
+          "attestation"
+        ]
+      },
+      "then": {
+        "properties": {
+          "scenario_ref": {
+            "type": "null"
+          },
+          "seed": {
+            "type": "null"
+          },
+          "dt_s": {
+            "type": "null"
+          },
+          "run_profile_ref": {
+            "type": "null"
+          },
+          "producer": {
+            "type": "null"
+          },
+          "authoritative_start_utc": {
+            "type": "null"
+          },
+          "declared_record_count": {
+            "type": "null"
+          },
+          "producer_manifest": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "attestation": {
+            "const": "producer_attested"
+          }
+        },
+        "required": [
+          "attestation"
+        ]
+      },
+      "then": {
+        "properties": {
+          "producer_manifest": {
+            "type": "object"
+          },
+          "dt_s": {
+            "type": "number"
+          },
+          "scenario_ref": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "input": {
+            "properties": {
+              "kind": {
+                "const": "dis_udp_endpoint"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "first_arrival_utc": {
+            "type": "string"
+          },
+          "last_arrival_utc": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "input": {
+            "properties": {
+              "kind": {
+                "const": "dis_udp_endpoint"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          }
+        },
+        "required": [
+          "input"
+        ]
+      },
+      "then": {
+        "properties": {
+          "attestation": {
+            "const": "receiver_observed"
+          },
+          "artifact": {
+            "properties": {
+              "frame_clock": {
+                "const": "arrival_offset_ns"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "input": {
+            "properties": {
+              "kind": {
+                "const": "native_recording_file"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          }
+        },
+        "required": [
+          "input"
+        ]
+      },
+      "then": {
+        "properties": {
+          "attestation": {
+            "const": "producer_attested"
+          },
+          "artifact": {
+            "properties": {
+              "frame_clock": {
+                "const": "producer_tick"
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

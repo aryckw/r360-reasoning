@@ -1,0 +1,12 @@
+# Additive R360 contract sources (R360-DF-WP-002). Written by tools/additive_vendor.py.
+# Do not hand-edit: the gate recomputes every digest.
+# The frozen tree stays in contracts.lock.
+source_repo = "the-readiness-360"
+source_revision = "a40d8b0b0a6122cdad571866fed674a303aedb48"
+source_version = "1.0.0-alpha.1"
+source_proto_sha256 = "301b0cbcf60d631716e331010c9dd4c06788bb94bfa13c03c6a22834cdf68437"
+
+[files]
+"r360/source/v1/source.proto" = "301b0cbcf60d631716e331010c9dd4c06788bb94bfa13c03c6a22834cdf68437"
+"schemas/capture-record-v1.schema.json" = "4c8edd23568ceb3d3f83fdcbc0045e4a9d97ee7cf528d76af5b212924905fd64"
+"schemas/source-evidence-v1.schema.json" = "afb3ad8445391fea084821099c876e8d70c1824235c1739489f0e84eaecaf09a"

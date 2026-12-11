@@ -1,0 +1,99 @@
+// r360.source.v1 — additive wire package for non-RF source evidence (D1, 2026-12-07).
+// Implemented in R360-DF-WP-002 (producer src/fabric_ingest/, consumer r360-reasoning). Its own version
+// and lock entry: ../../additive-contracts.lock. It stays in this repository for WP-2 because changes
+// to r360-rf-contracts are outside the WP-2 authorization; the move into r360-rf-contracts as a new
+// package is deferred to WP-3 with stack.lock (E8). The frozen five-package tree (b4ec52b6…) is not touched.
+//
+// Mapping to the JSON Schemas (normative field contract; fabric-edges.md E4):
+//   * Field names are identical to the JSON property names.
+//   * JSON null <-> proto3 `optional` field not set. A JSON field that is never null is a plain field.
+//   * JSON enum value "lower_snake" <-> proto enum value PREFIX_LOWER_SNAKE in upper case; value 0 is
+//     *_UNSPECIFIED and is never sent (a receiver rejects it as INVALID_PAYLOAD).
+//   * JSON integer <-> int64/uint64; JSON number <-> double; RFC 3339 strings stay strings.
+//   * Common integer domain (F33): tick, arrival_offset_ns, record_index and tx_extent are 0..2^53-1
+//     in the artifact (u64be), in JSON (exact in an IEEE-754 double) and here (int64/uint64). The
+//     writer refuses a value outside it (clock_out_of_range), so every admitted value converts losslessly.
+// One message type per topic (ADR-0007); no envelope.
+syntax = "proto3";
+
+package r360.source.v1;
+
+// Topic r360/v1/{session_id}/source/capture. Field contract: capture-record-v1.schema.json.
+// The record travels as its exact canonical bytes so its digest is one value on disk, on the
+// wire and in storage (E1, E5): manifest_sha256 = SHA-256(record_jcs).
+message CaptureRecord {
+  string capture_id = 1;  // must equal the capture_id inside record_jcs
+  string session_id = 2;  // must equal the topic's {session_id} and the one inside record_jcs
+  bytes record_jcs = 3;   // RFC 8785 canonical JSON of a capture-record-v1 document
+}
+
+enum PduType {
+  PDU_TYPE_UNSPECIFIED = 0;
+  PDU_TYPE_ENTITY_STATE = 1;
+}
+
+enum TimeEncoding {
+  TIME_ENCODING_UNSPECIFIED = 0;
+  TIME_ENCODING_RFC3339_UTC = 1;
+  TIME_ENCODING_DIS_TIMESTAMP = 2;
+}
+
+enum Attestation {
+  ATTESTATION_UNSPECIFIED = 0;
+  ATTESTATION_RECEIVER_OBSERVED = 1;
+  ATTESTATION_PRODUCER_ATTESTED = 2;
+}
+
+enum EventTimeBasis {
+  EVENT_TIME_BASIS_UNSPECIFIED = 0;
+  EVENT_TIME_BASIS_PDU_TIMESTAMP = 1;
+  EVENT_TIME_BASIS_RECEIVER_ARRIVAL = 2;
+  EVENT_TIME_BASIS_SCENARIO_TICK = 3;
+}
+
+enum DeliveryMode {
+  DELIVERY_MODE_UNSPECIFIED = 0;
+  DELIVERY_MODE_TX = 1;
+  DELIVERY_MODE_RX = 2;
+}
+
+message TxExtent {
+  uint64 byte_offset = 1;
+  uint64 byte_length = 2;
+}
+
+message DualTime {
+  string event_utc = 1;
+  string ingest_utc = 2;
+}
+
+message Delivery {
+  DeliveryMode mode = 1;
+  uint64 rx_sequence = 2;
+}
+
+// Topic r360/v1/{session_id}/source/evidence. Field contract: source-evidence-v1.schema.json.
+message SourceEvidence {
+  string source_evidence_id = 1;
+  string capture_id = 2;
+  string ingest_attempt_id = 3;
+  optional string replay_attempt_id = 4;
+  string session_id = 5;
+  uint64 record_index = 6;
+  optional int64 tick = 7;
+  string entity_id = 8;
+  PduType pdu_type = 9;
+  string observed_utc = 10;
+  string provenance_sha256 = 11;
+  string manifest_sha256 = 12;
+  string datagram_sha256 = 13;
+  TxExtent tx_extent = 14;
+  optional double observed_dt_s = 15;
+  TimeEncoding time_encoding = 16;
+  string observation_reference = 17;
+  DualTime dual_time = 18;
+  Delivery delivery = 19;
+  Attestation attestation = 20;
+  optional int64 arrival_offset_ns = 21;
+  EventTimeBasis event_time_basis = 22;
+}
